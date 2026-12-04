@@ -61,6 +61,7 @@ def settings() -> dict:
     return {
         "backend": g("backend", "unofficial"),
         "flaresolverr_url": g("flaresolverr_url", ""),
+        "flaresolverr_on_demand": g("flaresolverr_on_demand", True, bool),
         "request_spacing": g("request_spacing", 3.0, float),
         "dd_client_id": g("dd_client_id", ""),
         "dd_client_secret": g("dd_client_secret", ""),
@@ -92,6 +93,7 @@ def settings() -> dict:
 def build_monitor(cfg: dict) -> Monitor:
     if cfg["backend"] == "unofficial":
         backend = UnofficialBackend(flaresolverr_url=cfg["flaresolverr_url"],
+                                    flaresolverr_on_demand=cfg["flaresolverr_on_demand"],
                                     request_spacing=cfg["request_spacing"])
     else:
         if not cfg["dd_client_id"]:
@@ -116,6 +118,9 @@ async def lifespan(app: FastAPI):
     monitor.start()
     yield
     monitor.stop()
+    app_ = getattr(monitor.backend, "browser_app", None)
+    if app_ is not None and app_.enabled:
+        app_.stop_now()          # don't leave FlareSolverr running if we started it
 
 
 app = FastAPI(title="Downdetector Spike Monitor", version="0.1.0", lifespan=lifespan)
@@ -171,6 +176,8 @@ def health():
             "rate_limited_until": (time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(m.backend.cooldown_until))
                                    if getattr(m.backend, "cooldown_until", 0) > time.time() else None),
             "countries": m.countries(),
+            "browser_app": (m.backend.browser_app.status()
+                            if getattr(m.backend, "browser_app", None) is not None else None),
             "next_national_scan": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(m.next_national_scan))}
 
 

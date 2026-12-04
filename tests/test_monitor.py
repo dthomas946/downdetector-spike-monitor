@@ -444,3 +444,80 @@ def test_dd_status_floors_severity():
     assert severity(1146, 4369, "danger") == (3.0, "minor")      # polluted baseline, DD says danger
     assert severity(10, 15, "warning") == (1.0, "elevated")
     assert severity(2558, 5, "danger")[1] == "critical"            # floor never lowers a score
+
+
+# --------------------------------------------------------- on-demand FlareSolverr
+class FakeSupervisor:
+    def __init__(self, state="stopped"):
+        self.state_ = state
+        self.calls = []
+
+    def handler(self, req: httpx.Request) -> httpx.Response:
+        assert req.headers["authorization"] == "Bearer tok"
+        p = req.url.path
+        self.calls.append((req.method, p))
+        if p.endswith("/info"):
+            return httpx.Response(200, json={"data": {"state": self.state_}})
+        if p.endswith("/start"):
+            self.state_ = "started"; return httpx.Response(200, json={"result": "ok"})
+        if p.endswith("/stop"):
+            self.state_ = "stopped"; return httpx.Response(200, json={"result": "ok"})
+        return httpx.Response(404)
+
+
+def _app(fake, idle=0.05):
+    from app.ondemand import OnDemandApp, SupervisorClient
+    sup = SupervisorClient(token="tok", base="http://supervisor", transport=httpx.MockTransport(fake.handler))
+    return OnDemandApp("db21ed7f_flaresolverr", supervisor=sup, idle_stop=idle, ready_check=lambda: True)
+
+
+def test_on_demand_starts_and_stops_when_idle():
+    fake = FakeSupervisor("stopped")
+    app = _app(fake)
+    with app.lease():
+        assert fake.state_ == "started"
+    with app.lease():                     # second fetch right after: no restart
+        pass
+    assert ("POST", "/addons/db21ed7f_flaresolverr/start") in fake.calls
+    assert sum(1 for c in fake.calls if c[1].endswith("/start")) == 1
+    time.sleep(0.2)
+    assert fake.state_ == "stopped"       # stopped after idle grace
+
+
+def test_on_demand_never_stops_an_app_it_did_not_start():
+    fake = FakeSupervisor("started")      # e.g. Darin started it for something else
+    app = _app(fake)
+    with app.lease():
+        pass
+    time.sleep(0.2)
+    assert fake.state_ == "started" and not any(c[1].endswith(("/start", "/stop")) for c in fake.calls)
+
+
+def test_on_demand_noop_without_supervisor_token():
+    from app.ondemand import OnDemandApp, SupervisorClient
+    app = OnDemandApp("x_y", supervisor=SupervisorClient(token=""))
+    with app.lease():
+        pass                               # standalone docker: nothing happens
+
+
+def test_backend_derives_app_slug_from_flaresolverr_url():
+    from app.backends import UnofficialBackend
+    be = UnofficialBackend(flaresolverr_url="http://db21ed7f-flaresolverr:8191/v1")
+    assert be.browser_app.slug == "db21ed7f_flaresolverr"
+    assert be.browser_app.ready_url == "http://db21ed7f-flaresolverr:8191/"
+    assert UnofficialBackend(flaresolverr_url="http://192.168.1.5:8191/v1").browser_app is None
+    assert UnofficialBackend(flaresolverr_url="http://db21ed7f-flaresolverr:8191/v1",
+                             flaresolverr_on_demand=False).browser_app is None
+
+
+def test_site_fetch_holds_lease(monkeypatch):
+    from app.backends import UnofficialBackend
+    fake = FakeSupervisor("stopped")
+    app = _app(fake, idle=60)
+    be = UnofficialBackend(flaresolverr_url="http://db21ed7f-flaresolverr:8191/v1", browser_app=app)
+    seen = []
+    monkeypatch.setattr(be._flaresolverr, "get", lambda u: seen.append(fake.state_) or "<html/>")
+    be.fetch_site("https://downdetector.com/")
+    assert seen == ["started"]
+    app.stop_now()
+    assert fake.state_ == "stopped"

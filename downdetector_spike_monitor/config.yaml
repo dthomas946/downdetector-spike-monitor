@@ -1,5 +1,5 @@
 name: Downdetector Spike Monitor
-version: "0.6.2"
+version: "0.7.0"
 slug: downdetector_spike_monitor
 description: Alerts when user-reported outage spikes appear on Downdetector for companies, URLs, countries or cities you watch.
 url: https://github.com/dthomas946/downdetector-spike-monitor
@@ -18,11 +18,14 @@ map:
   - share:rw
 services:
   - mqtt:want
+hassio_api: true
+hassio_role: manager
 options:
   backend: unofficial
   dd_client_id: ""
   dd_client_secret: ""
   flaresolverr_url: ""
+  flaresolverr_on_demand: true
   request_spacing: 3
   national_scan_minute: 0
   widespread_min_services: 3
@@ -41,6 +44,7 @@ schema:
   dd_client_id: str?
   dd_client_secret: password?
   flaresolverr_url: str?
+  flaresolverr_on_demand: bool
   request_spacing: float(0,60)
   national_scan_minute: int(0,59)
   widespread_min_services: int(1,50)

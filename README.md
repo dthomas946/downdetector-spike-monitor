@@ -22,7 +22,8 @@ Cloudflare is the likely common cause.
      `downdetector/events` topic used for notifications.
    - **FlareSolverr** app (from the [alexbelgium repository](https://github.com/alexbelgium/hassio-addons)) —
      needed for the national scan; set the monitor's `flaresolverr_url` option to
-     `http://db21ed7f-flaresolverr:8191/v1`.
+     `http://db21ed7f-flaresolverr:8191/v1`. The monitor starts it only when needed and
+     stops it afterwards, so you can turn off FlareSolverr's *Start on boot*.
 4. Open **Downdetector** in the sidebar, add companies (search box) and a country (e.g. `US`).
 
 No Downdetector account is needed. If you have a Downdetector **Enterprise API** key, set
@@ -112,6 +113,14 @@ whenever they appear in it.
 
 **FlareSolverr** (`flaresolverr_url`) is used for the homepage and the company directory; it
 gets those through Cloudflare reliably. Individual status pages are fetched directly.
+
+**On demand (default):** when `flaresolverr_url` points at the FlareSolverr app
+(`http://<repo>-flaresolverr:8191/v1`), the monitor starts that app only for the hourly
+scan (and the occasional company-directory refresh), then stops it after a minute idle —
+so its Chromium uses no memory between scans. It never stops FlareSolverr if it was already
+running when the monitor needed it. Set FlareSolverr's own *Start on boot* off. Turn this off
+with `flaresolverr_on_demand: false`. (This is why the app asks for Supervisor `manager`
+access: it's only used to start/stop that one app.)
 
 ## Severity
 Both tables sort by a **severity score** that needs a large multiple of normal *and* a meaningful

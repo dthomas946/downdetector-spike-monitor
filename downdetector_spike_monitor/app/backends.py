@@ -270,11 +270,20 @@ class UnofficialBackend:
     DIRECTORY_TTL = 24 * 3600
 
     def __init__(self, flaresolverr_url: str = "", fetch=None, request_spacing: float = 3.0,
-                 backoff: float = 30.0, site_fetch=None):
+                 backoff: float = 30.0, site_fetch=None, flaresolverr_on_demand: bool = True,
+                 browser_app=None):
         self.flaresolverr_url = flaresolverr_url
         self._flaresolverr = FlareSolverr(flaresolverr_url) if flaresolverr_url else None
-        if self._flaresolverr and not fetch and not site_fetch:
-            self._flaresolverr.cleanup()
+        # Start the FlareSolverr app only while a page is being fetched (see ondemand.py).
+        self.browser_app = browser_app
+        if self.browser_app is None and flaresolverr_url and flaresolverr_on_demand:
+            from urllib.parse import urlparse
+            from .ondemand import OnDemandApp
+            host = urlparse(flaresolverr_url).hostname or ""
+            if re.fullmatch(r"[0-9a-f]{8}-[a-z0-9-]+", host):   # Supervisor app hostname
+                slug = host.replace("-", "_")
+                root = flaresolverr_url.split("/v1")[0] + "/"
+                self.browser_app = OnDemandApp(slug, ready_url=root)
         self._site_fetch = site_fetch            # injectable for tests (homepage / directory)
         self.request_spacing = request_spacing   # seconds between page fetches
         self.backoff = backoff                   # wait before the single retry after a 429
@@ -304,6 +313,9 @@ class UnofficialBackend:
         if self._fetch:
             return self._fetch(url)
         if self._flaresolverr:
+            if self.browser_app is not None:
+                with self.browser_app.lease():
+                    return self._flaresolverr.get(url)
             return self._flaresolverr.get(url)
         return _fetch_html(url)
 
